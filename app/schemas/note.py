@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from datetime import date
+from uuid import UUID
 
 
 class NoteCreate(BaseModel):
@@ -13,7 +14,7 @@ class NoteUpdate(BaseModel):
 
 
 class NoteResponse(BaseModel):
-    id: int
+    id: UUID
     title: str
     content: str
     created_at: date
