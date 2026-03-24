@@ -1,53 +1,50 @@
-from fastapi import APIRouter, HTTPException
-from datetime import date
-from uuid import UUID, uuid4
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from uuid import UUID
+import logging
 
 from app.schemas.note import NoteCreate, NoteUpdate, NoteResponse
+from app.services import note_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notes", tags=["notes"])
 
-notes_db: dict[UUID, NoteResponse] = {}
+
+def log_action(action: str, note_id: UUID):
+    logger.info(f"{action} note {note_id}")
 
 
 @router.post("/", response_model=NoteResponse, status_code=201)
-def create_note(note: NoteCreate):
-    note_id = uuid4()
-    new_note = NoteResponse(
-        id=note_id,
-        title=note.title,
-        content=note.content,
-        created_at=date.today(),
-    )
-    notes_db[note_id] = new_note
+async def create_note(note: NoteCreate, background_tasks: BackgroundTasks):
+    new_note = note_service.create_note(note)
+    background_tasks.add_task(log_action, "Created", new_note.id)
     return new_note
 
 
 @router.get("/", response_model=list[NoteResponse])
-def get_notes():
-    return list(notes_db.values())
+async def get_notes():
+    return note_service.get_all_notes()
 
 
 @router.get("/{note_id}", response_model=NoteResponse)
-def get_note(note_id: UUID):
-    if note_id not in notes_db:
+async def get_note(note_id: UUID):
+    note = note_service.get_note_by_id(note_id)
+    if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
-    return notes_db[note_id]
+    return note
 
 
 @router.put("/{note_id}", response_model=NoteResponse)
-def update_note(note_id: UUID, note: NoteUpdate):
-    if note_id not in notes_db:
+async def update_note(note_id: UUID, note: NoteUpdate):
+    updated = note_service.update_note(note_id, note)
+    if updated is None:
         raise HTTPException(status_code=404, detail="Note not found")
-    existing = notes_db[note_id]
-    updated = existing.model_copy(
-        update=note.model_dump(exclude_unset=True)
-    )
-    notes_db[note_id] = updated
     return updated
 
 
 @router.delete("/{note_id}", status_code=204)
-def delete_note(note_id: UUID):
-    if note_id not in notes_db:
+async def delete_note(note_id: UUID, background_tasks: BackgroundTasks):
+    deleted = note_service.delete_note(note_id)
+    if not deleted:
         raise HTTPException(status_code=404, detail="Note not found")
-    del notes_db[note_id]
+    background_tasks.add_task(log_action, "Deleted", note_id)
